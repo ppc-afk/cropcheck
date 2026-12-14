@@ -1,0 +1,12 @@
+{
+  "name": "cropcheck",
+  "compatibility_date": "2025-12-01",
+  "main": "worker.js",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/"
+    ]
+  }
+}
