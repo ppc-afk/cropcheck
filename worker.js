@@ -1,7 +1,7 @@
 import studio from './studio.mjs'
 const origin='https://cropcheck.site',app_id='7719173718471082002'
 const enc=new TextEncoder(), stateName='__Host-tvg-state',sessionName='__Host-tvg-session'
-const headers={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','X-Robots-Tag':'noindex','Content-Type':'text/html;charset=UTF-8','Content-Security-Policy':"default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';img-src blob:;media-src blob:;base-uri 'none';frame-ancestors 'none';form-action 'self' https://business-api.tiktok.com"}
+const headers={'Cache-Control':'private, no-store','Referrer-Policy':'same-origin','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','X-Robots-Tag':'noindex','Content-Type':'text/html;charset=UTF-8','Content-Security-Policy':"default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';img-src blob:;media-src blob:;base-uri 'none';frame-ancestors 'none';form-action 'self' https://business-api.tiktok.com"}
 function cookie(name,value,seconds){
  return name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+seconds
 }
@@ -10,6 +10,7 @@ function read(req,name){
 }
 function redirect(to,...cookies){
  const h=new Headers(headers)
+ h.set('Referrer-Policy','no-referrer')
  h.set('Location',to)
  for(const c of cookies)h.append('Set-Cookie',c)
  return new Response(null,{status:303,headers:h})
@@ -49,9 +50,11 @@ export default {
    return env.ASSETS.fetch(new Request(u,req))
   }
   if(!['/studio','/oauth/start','/oauth/callback','/oauth/logout'].includes(p))return env.ASSETS.fetch(req)
+  if(p==='/studio'&&u.protocol==='http:'&&req.method==='GET')return redirect(origin+'/studio')
+  if((p==='/oauth/start'||p==='/oauth/logout')&&req.method==='GET')return redirect(origin+'/studio')
   if(u.origin!==origin)return new Response(null,{status:403,headers})
   if(p==='/oauth/start'||p==='/oauth/logout'){
-   if(req.method!=='POST'||req.headers.get('Origin')!==origin)return new Response(null,{status:403,headers})
+   if(req.method!=='POST'||req.headers.get('Origin')!==origin)return new Response('<meta charset=utf-8><p>Браузер не подтвердил источник формы. <a href="/studio">Вернуться в TVG Studio</a></p>',{status:403,headers})
    if(p==='/oauth/logout')return redirect('/studio?status=out',cookie(stateName,'',0),cookie(sessionName,'',0))
    if(!secret)return login(false)
    const state=crypto.randomUUID().replaceAll('-','')
@@ -82,3 +85,4 @@ export default {
   }catch{return fail('api')}
  }
 }
+
