@@ -32,13 +32,13 @@ async function open(secret,value){
   if(data.until>Date.now())return data
  }catch{}
 }
-const messages={state:'Ссылка устарела. Начни заново в том же браузере.',cancel:'TikTok не выдал код. Проверь согласие на доступ.',api:'Предыдущая попытка не удалась. Подключись заново.',network:'Нет ответа от TikTok.',timeout:'TikTok не ответил за 12 секунд.',session:'Не удалось зашифровать сеанс.',empty:'TikTok не вернул доступных кабинетов.',size:'Слишком много кабинетов для сеанса. Выбери меньше.',out:'Сеанс завершён на этом устройстве.'}
+const messages={state:'Ссылка устарела. Начни заново в том же браузере.',cancel:'TikTok не выдал код. Проверь согласие на доступ.',api:'Предыдущая попытка не удалась. Подключись заново.',redirect:'TikTok вернул перенаправление. Запрос остановлен.',body:'Не удалось прочитать ответ TikTok.',network:'Сбой запроса Worker к TikTok.',timeout:'TikTok не ответил за 12 секунд.',session:'Не удалось зашифровать сеанс.',empty:'TikTok не вернул доступных кабинетов.',size:'Слишком много кабинетов для сеанса. Выбери меньше.',out:'Сеанс завершён на этом устройстве.'}
 function login(secret,status){
  const detail=/^api-([1-5]\d\d)-(\d{1,10}|format|token)$/.exec(status)
  const msg=detail?`Обмен кода на токен не удался. HTTP ${detail[1]}, TikTok ${detail[2]}.`:Object.hasOwn(messages,status)?messages[status]:''
  return new Response(`<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>TVG Studio · Вход</title>
  <style>body{background:#101012;color:white;font:16px/1.55 system-ui;margin:0;display:grid;min-height:100vh;place-items:center}main{width:min(84vw,420px);padding:30px 0}b{color:#c4ff63}h1{font-size:38px;letter-spacing:-2px;line-height:1.1}p,small{color:#bfc0cb}button{width:100%;background:#c4ff63;color:#17191a;border:0;padding:16px;font:bold 16px system-ui;border-radius:12px;cursor:pointer}a{color:white}div{color:#ffd595}</style>
- <main><b>◢　TVG Studio　 /　0.4.1</b><h1>Рекламные кабинеты</h1><p>Войти через TikTok и выбрать кабинет для черновика. Подключай только те кабинеты, которыми вправе управлять.</p><div>${msg}</div>
+ <main><b>◢　TVG Studio　 /　0.4.2</b><h1>Рекламные кабинеты</h1><p>Войти через TikTok и выбрать кабинет для черновика. Подключай только те кабинеты, которыми вправе управлять.</p><div>${msg}</div>
  ${secret?'<form method="post" action="/oauth/start"><button>Подключить TikTok Ads →</button></form>':'<p>Секрет приложения не настроен в Cloudflare.</p>'}
  <p>Проверь разрешения на экране TikTok. Эта версия получает список ID и не публикует рекламу.</p><small>Сеанс длится час. Токен и ID хранятся в зашифрованном cookie. Выход удаляет cookie, но не отзывает разрешение в TikTok. Настройки черновика сохраняются в браузере. <a href="/#privacy">Privacy</a></small></main></html>`,{headers})
 }
@@ -76,7 +76,9 @@ export default {
   const timer=setTimeout(()=>controller.abort(),12000)
   let stage='network'
   try{
-   const r=await fetch('https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({app_id,secret,auth_code}),redirect:'error',signal:controller.signal})
+   const r=await fetch('https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({app_id,secret,auth_code}),redirect:'manual',signal:controller.signal})
+   if(r.status>=300&&r.status<400)return fail('redirect')
+   stage='body'
    const raw=await r.text()
    const prefix='api-'+r.status+'-'
    stage=prefix+'format'
