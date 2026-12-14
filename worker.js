@@ -32,18 +32,19 @@ async function open(secret,value){
   if(data.until>Date.now())return data
  }catch{}
 }
-const messages={state:'Ссылка устарела. Начни заново в том же браузере.',cancel:'TikTok не выдал код. Проверь согласие на доступ.',api:'TikTok не подтвердил подключение. Проверь настройки приложения и секрет в Cloudflare.',empty:'TikTok не вернул доступных кабинетов.',size:'Слишком много кабинетов для сеанса. Выбери меньше.',out:'Сеанс завершён на этом устройстве.'}
+const messages={state:'Ссылка устарела. Начни заново в том же браузере.',cancel:'TikTok не выдал код. Проверь согласие на доступ.',api:'Предыдущая попытка не удалась. Подключись заново.',network:'Нет ответа от TikTok.',timeout:'TikTok не ответил за 12 секунд.',session:'Не удалось зашифровать сеанс.',empty:'TikTok не вернул доступных кабинетов.',size:'Слишком много кабинетов для сеанса. Выбери меньше.',out:'Сеанс завершён на этом устройстве.'}
 function login(secret,status){
- const msg=Object.hasOwn(messages,status)?messages[status]:''
+ const detail=/^api-([1-5]\d\d)-(\d{1,10}|format|token)$/.exec(status)
+ const msg=detail?`Обмен кода на токен не удался. HTTP ${detail[1]}, TikTok ${detail[2]}.`:Object.hasOwn(messages,status)?messages[status]:''
  return new Response(`<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>TVG Studio · Вход</title>
  <style>body{background:#101012;color:white;font:16px/1.55 system-ui;margin:0;display:grid;min-height:100vh;place-items:center}main{width:min(84vw,420px);padding:30px 0}b{color:#c4ff63}h1{font-size:38px;letter-spacing:-2px;line-height:1.1}p,small{color:#bfc0cb}button{width:100%;background:#c4ff63;color:#17191a;border:0;padding:16px;font:bold 16px system-ui;border-radius:12px;cursor:pointer}a{color:white}div{color:#ffd595}</style>
- <main><b>◢　TVG Studio　 /　0.4</b><h1>Рекламные кабинеты</h1><p>Войти через TikTok и выбрать кабинет для черновика. Подключай только те кабинеты, которыми вправе управлять.</p><div>${msg}</div>
+ <main><b>◢　TVG Studio　 /　0.4.1</b><h1>Рекламные кабинеты</h1><p>Войти через TikTok и выбрать кабинет для черновика. Подключай только те кабинеты, которыми вправе управлять.</p><div>${msg}</div>
  ${secret?'<form method="post" action="/oauth/start"><button>Подключить TikTok Ads →</button></form>':'<p>Секрет приложения не настроен в Cloudflare.</p>'}
  <p>Проверь разрешения на экране TikTok. Эта версия получает список ID и не публикует рекламу.</p><small>Сеанс длится час. Токен и ID хранятся в зашифрованном cookie. Выход удаляет cookie, но не отзывает разрешение в TikTok. Настройки черновика сохраняются в браузере. <a href="/#privacy">Privacy</a></small></main></html>`,{headers})
 }
 export default {
  async fetch(req,env){
-  const u=new URL(req.url),p=u.pathname,secret=env.TIKTOK_APP_SECRET
+  const u=new URL(req.url),p=u.pathname,secret=env.TIKTOK_APP_SECRET?.trim()
   if(u.hostname!=='cropcheck.site')return env.ASSETS.fetch(req)
   if(p==='/'&&['GET','HEAD'].includes(req.method)){
    u.pathname='/company'
@@ -71,18 +72,26 @@ export default {
   const fail=k=>redirect('/studio?status='+k,clear,cookie(sessionName,'',0))
   if(!secret||!state||state!==u.searchParams.get('state'))return redirect('/studio?status=state')
   if(!auth_code||u.searchParams.has('error'))return fail('cancel')
+  const controller=new AbortController()
+  const timer=setTimeout(()=>controller.abort(),12000)
+  let stage='network'
   try{
-   const r=await fetch('https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({app_id,secret,auth_code}),redirect:'error',signal:AbortSignal.timeout(12000)})
-   if(!r.ok)return fail('api')
-   const result=await r.json()
+   const r=await fetch('https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({app_id,secret,auth_code}),redirect:'error',signal:controller.signal})
+   const raw=await r.text()
+   const prefix='api-'+r.status+'-'
+   stage=prefix+'format'
+   const result=JSON.parse(raw.replace(/"advertiser_ids"\s*:\s*\[\s*\d+(?:\s*,\s*\d+)*\s*\]/g, a=>a.replace(/\d+/g,'"$&"')))
+   const code=String(result.code)
+   if(!r.ok||code!=='0')return fail(prefix+(/^\d{1,10}$/.test(code)?code:'format'))
    const token=result.data?.access_token
-   if(result.code!==0||typeof token!=='string'||!token)return fail('api')
+   if(typeof token!=='string'||!token)return fail(prefix+'token')
    const ids=[...new Set((result.data.advertiser_ids||[]).filter(x=>typeof x==='string'||Number.isSafeInteger(x)).map(String).filter(x=>/^\d{1,24}$/.test(x)))]
    if(!ids.length)return fail('empty')
+   stage='session'
    const session=await seal(secret,{token,ids,until:Date.now()+3600000})
    if(session.length>3700)return fail('size')
    return redirect('/studio',clear,cookie(sessionName,session,3600))
-  }catch{return fail('api')}
+  }catch{return fail(controller.signal.aborted?'timeout':stage)}finally{clearTimeout(timer)}
  }
 }
 
